@@ -3,7 +3,8 @@ name: Build Chilly Launcher
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
@@ -11,7 +12,7 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup .NET
@@ -19,13 +20,13 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Restore
+      - name: Restore project
         run: dotnet restore ChillyLauncher.csproj
 
-      - name: Publish
+      - name: Build Windows EXE
         run: dotnet publish ChillyLauncher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
 
-      - name: Upload launcher
+      - name: Upload EXE
         uses: actions/upload-artifact@v4
         with:
           name: ChillyLauncher-Windows
