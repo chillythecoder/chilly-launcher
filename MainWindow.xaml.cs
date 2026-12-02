@@ -1,3 +1,4 @@
+
 using ChillyLauncher.Models;
 using ChillyLauncher.Services;
 using Microsoft.Win32;
@@ -20,13 +21,19 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<GameCard> _cards = [];
     private readonly List<GameEntry> _games = [];
     private readonly Dictionary<Guid, DateTime> _runningSince = [];
-    private readonly DispatcherTimer _autosaveTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly DispatcherTimer _autosaveTimer = new()
+    {
+        Interval = TimeSpan.FromSeconds(30)
+    };
+
     private Guid? _activePresenceGameId;
 
     public MainWindow()
     {
         InitializeComponent();
+
         GamesList.ItemsSource = _cards;
+
         _settings = _library.LoadSettings();
         _games.AddRange(_library.Load());
 
@@ -39,6 +46,7 @@ public partial class MainWindow : Window
             SaveAll();
             RefreshCards();
         };
+
         _autosaveTimer.Start();
 
         StatusText.Text = string.IsNullOrWhiteSpace(_settings.DiscordApplicationId)
@@ -46,20 +54,40 @@ public partial class MainWindow : Window
             : "Ready · Discord Rich Presence is configured";
     }
 
-    private async void Window_Drop(object sender, DragEventArgs e)
+    // ZIP drag-and-drop
+    private async void Window_Drop(
+        object sender,
+        System.Windows.DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-        var paths = (string[])e.Data.GetData(DataFormats.FileDrop)!;
-        foreach (var path in paths.Where(p => string.Equals(Path.GetExtension(p), ".zip", StringComparison.OrdinalIgnoreCase)))
+        if (!e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+            return;
+
+        var paths = (string[])e.Data.GetData(
+            System.Windows.DataFormats.FileDrop)!;
+
+        foreach (var path in paths.Where(p =>
+            string.Equals(
+                Path.GetExtension(p),
+                ".zip",
+                StringComparison.OrdinalIgnoreCase)))
+        {
             await ImportZipAsync(path);
+        }
     }
 
-    private void Window_DragEnter(object sender, DragEventArgs e)
+    private void Window_DragEnter(
+        object sender,
+        System.Windows.DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = e.Data.GetDataPresent(
+            System.Windows.DataFormats.FileDrop)
+            ? System.Windows.DragDropEffects.Copy
+            : System.Windows.DragDropEffects.None;
+
         e.Handled = true;
     }
 
+    // Import ZIP button
     private async void Add_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
@@ -68,8 +96,12 @@ public partial class MainWindow : Window
             Filter = "ZIP archives (*.zip)|*.zip",
             Multiselect = true
         };
-        if (dialog.ShowDialog() != true) return;
-        foreach (var file in dialog.FileNames) await ImportZipAsync(file);
+
+        if (dialog.ShowDialog() != true)
+            return;
+
+        foreach (var file in dialog.FileNames)
+            await ImportZipAsync(file);
     }
 
     private async Task ImportZipAsync(string zipPath)
@@ -77,32 +109,51 @@ public partial class MainWindow : Window
         try
         {
             StatusText.Text = $"Extracting {Path.GetFileName(zipPath)}...";
+
             var folder = await _library.ImportZipAsync(zipPath);
-            var executables = Directory.GetFiles(folder, "*.exe", SearchOption.AllDirectories)
-                .Where(p => !Path.GetFileName(p).Equals("uninstall.exe", StringComparison.OrdinalIgnoreCase))
+
+            var executables = Directory.GetFiles(
+                    folder,
+                    "*.exe",
+                    SearchOption.AllDirectories)
+                .Where(p => !Path.GetFileName(p).Equals(
+                    "uninstall.exe",
+                    StringComparison.OrdinalIgnoreCase))
                 .ToArray();
 
             if (executables.Length == 0)
             {
-                MessageBox.Show("The ZIP was extracted, but no .exe file was found.\n\nYou can add the game manually later by choosing its EXE.", "No executable found",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(
+                    "The ZIP was extracted, but no .exe file was found.\n\n" +
+                    "You can add the game manually later by choosing its EXE.",
+                    "No executable found",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+
                 StatusText.Text = "ZIP extracted · No EXE found";
                 return;
             }
 
             string selectedExe;
+
             if (executables.Length == 1)
             {
                 selectedExe = executables[0];
             }
             else
             {
-                var picker = new ExecutablePicker(executables) { Owner = this };
-                if (picker.ShowDialog() != true || picker.SelectedPath is null)
+                var picker = new ExecutablePicker(executables)
+                {
+                    Owner = this
+                };
+
+                if (picker.ShowDialog() != true ||
+                    picker.SelectedPath is null)
                 {
                     StatusText.Text = "Import cancelled · Files were extracted";
                     return;
                 }
+
                 selectedExe = picker.SelectedPath;
             }
 
@@ -113,27 +164,43 @@ public partial class MainWindow : Window
                 InstallDirectory = folder,
                 OriginalZip = zipPath
             };
+
             _games.Add(entry);
+
             SaveAll();
             RefreshCards();
+
             StatusText.Text = $"Added {entry.Name} to your library";
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Couldn't import this ZIP.\n\n{ex.Message}", "Import failed",
-                MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(
+                $"Couldn't import this ZIP.\n\n{ex.Message}",
+                "Import failed",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+
             StatusText.Text = "Import failed";
         }
     }
 
+    // Launch game
     private async void Play_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is not GameCard card) return;
-        var game = _games.FirstOrDefault(g => g.Id == card.Entry.Id);
+        if ((sender as FrameworkElement)?.Tag is not GameCard card)
+            return;
+
+        var game = _games.FirstOrDefault(
+            g => g.Id == card.Entry.Id);
+
         if (game is null || !File.Exists(game.ExePath))
         {
-            MessageBox.Show("The game's EXE could not be found. It may have been moved or deleted.", "Game not found",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(
+                "The game's EXE could not be found. It may have been moved or deleted.",
+                "Game not found",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+
             return;
         }
 
@@ -145,44 +212,65 @@ public partial class MainWindow : Window
                 WorkingDirectory = Path.GetDirectoryName(game.ExePath)!,
                 UseShellExecute = true
             });
-            if (process is null) return;
+
+            if (process is null)
+                return;
 
             game.LastPlayedUtc = DateTime.UtcNow;
+
             _runningSince[game.Id] = DateTime.UtcNow;
             _activePresenceGameId = game.Id;
+
             SaveAll();
 
-            if (!string.IsNullOrWhiteSpace(_settings.DiscordApplicationId))
+            if (!string.IsNullOrWhiteSpace(
+                _settings.DiscordApplicationId))
             {
-                var connected = await _discord.SetActivityAsync(_settings.DiscordApplicationId, game.Name);
+                var connected = await _discord.SetActivityAsync(
+                    _settings.DiscordApplicationId,
+                    game.Name);
+
                 StatusText.Text = connected
                     ? $"Launched {game.Name} · Discord activity shared"
                     : $"Launched {game.Name} · Discord couldn't connect";
             }
             else
             {
-                StatusText.Text = $"Launched {game.Name} · Set up Discord to share activity";
+                StatusText.Text =
+                    $"Launched {game.Name} · Set up Discord to share activity";
             }
 
             _ = MonitorProcessAsync(game, process);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Couldn't launch {game.Name}.\n\n{ex.Message}", "Launch failed",
-                MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(
+                $"Couldn't launch {game.Name}.\n\n{ex.Message}",
+                "Launch failed",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
         }
     }
 
-    private async Task MonitorProcessAsync(GameEntry game, Process process)
+    // Monitor game process and playtime
+    private async Task MonitorProcessAsync(
+        GameEntry game,
+        Process process)
     {
         try
         {
             await process.WaitForExitAsync();
+
             var shouldClearPresence = false;
+
             await Dispatcher.InvokeAsync(() =>
             {
                 if (_runningSince.Remove(game.Id, out var started))
-                    game.TotalPlaySeconds += Math.Max(0, (long)(DateTime.UtcNow - started).TotalSeconds);
+                {
+                    game.TotalPlaySeconds += Math.Max(
+                        0,
+                        (long)(DateTime.UtcNow - started).TotalSeconds);
+                }
 
                 if (_activePresenceGameId == game.Id)
                 {
@@ -192,93 +280,161 @@ public partial class MainWindow : Window
 
                 SaveAll();
                 RefreshCards();
+
                 StatusText.Text = $"{game.Name} closed";
             }).Task;
 
             if (shouldClearPresence)
                 await _discord.ClearActivityAsync();
         }
-        catch { }
+        catch
+        {
+            // Ignore process-monitoring errors.
+        }
     }
 
-    private void DiscordSetup_Click(object sender, RoutedEventArgs e)
+    // Discord Rich Presence setup
+    private void DiscordSetup_Click(
+        object sender,
+        RoutedEventArgs e)
     {
         var current = _settings.DiscordApplicationId;
-        var entered = Microsoft.VisualBasic.Interaction.InputBox(
-            "Paste your Discord Application ID.\n\nCreate an application at discord.com/developers/applications, then copy its Application ID from General Information.",
-            "Discord Rich Presence setup", current);
 
-        if (string.IsNullOrWhiteSpace(entered)) return;
+        var entered = Microsoft.VisualBasic.Interaction.InputBox(
+            "Paste your Discord Application ID.\n\n" +
+            "Create an application at discord.com/developers/applications, " +
+            "then copy its Application ID from General Information.",
+            "Discord Rich Presence setup",
+            current);
+
+        if (string.IsNullOrWhiteSpace(entered))
+            return;
+
         entered = entered.Trim();
 
         if (!ulong.TryParse(entered, out _))
         {
-            MessageBox.Show("That doesn't look like a valid Discord Application ID. It should contain only numbers.",
-                "Invalid Application ID", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(
+                "That doesn't look like a valid Discord Application ID. " +
+                "It should contain only numbers.",
+                "Invalid Application ID",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+
             return;
         }
 
         _settings.DiscordApplicationId = entered;
+
         SaveAll();
+
         StatusText.Text = "Discord Rich Presence settings saved";
-        MessageBox.Show("Discord Rich Presence is configured. Keep Discord desktop open, then launch a game from Chilly Launcher.",
-            "Discord setup saved", MessageBoxButton.OK, MessageBoxImage.Information);
+
+        MessageBox.Show(
+            "Discord Rich Presence is configured. Keep Discord desktop open, " +
+            "then launch a game from Chilly Launcher.",
+            "Discord setup saved",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
     }
 
+    // Game options
     private void More_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is not GameCard card) return;
-        var game = _games.FirstOrDefault(g => g.Id == card.Entry.Id);
-        if (game is null) return;
+        if ((sender as FrameworkElement)?.Tag is not GameCard card)
+            return;
+
+        var game = _games.FirstOrDefault(
+            g => g.Id == card.Entry.Id);
+
+        if (game is null)
+            return;
 
         var menu = new ContextMenu();
-        var rename = new MenuItem { Header = "Rename" };
+
+        var rename = new MenuItem
+        {
+            Header = "Rename"
+        };
+
         rename.Click += (_, _) =>
         {
-            var name = Microsoft.VisualBasic.Interaction.InputBox("Enter a display name:", "Rename game", game.Name);
+            var name = Microsoft.VisualBasic.Interaction.InputBox(
+                "Enter a display name:",
+                "Rename game",
+                game.Name);
+
             if (!string.IsNullOrWhiteSpace(name))
             {
                 game.Name = name.Trim();
+
                 SaveAll();
                 RefreshCards();
             }
         };
-        var chooseExe = new MenuItem { Header = "Choose launch EXE..." };
+
+        var chooseExe = new MenuItem
+        {
+            Header = "Choose launch EXE..."
+        };
+
         chooseExe.Click += (_, _) =>
         {
-            var dlg = new OpenFileDialog { Filter = "Applications (*.exe)|*.exe", InitialDirectory = game.InstallDirectory };
+            var dlg = new OpenFileDialog
+            {
+                Filter = "Applications (*.exe)|*.exe",
+                InitialDirectory = game.InstallDirectory
+            };
+
             if (dlg.ShowDialog() == true)
             {
                 game.ExePath = dlg.FileName;
+
                 SaveAll();
                 RefreshCards();
             }
         };
-        var remove = new MenuItem { Header = "Remove from library" };
+
+        var remove = new MenuItem
+        {
+            Header = "Remove from library"
+        };
+
         remove.Click += (_, _) =>
         {
-            if (MessageBox.Show($"Remove {game.Name} from your library? Extracted files will remain on disk.",
-                "Remove game", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            if (MessageBox.Show(
+                $"Remove {game.Name} from your library? " +
+                "Extracted files will remain on disk.",
+                "Remove game",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
                 _games.Remove(game);
+
                 SaveAll();
                 RefreshCards();
             }
         };
+
         menu.Items.Add(rename);
         menu.Items.Add(chooseExe);
         menu.Items.Add(new Separator());
         menu.Items.Add(remove);
+
         menu.IsOpen = true;
     }
 
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    // Search
+    private void SearchBox_TextChanged(
+        object sender,
+        TextChangedEventArgs e)
     {
         if (_settings is not null)
         {
             _settings.LastSearch = SearchBox.Text;
             _library.SaveSettings(_settings);
         }
+
         RefreshCards();
     }
 
@@ -288,62 +444,105 @@ public partial class MainWindow : Window
         RefreshCards();
     }
 
+    // Refresh game cards
     private void RefreshCards()
     {
-        if (!IsInitialized) return;
+        if (!IsInitialized)
+            return;
+
         var query = SearchBox?.Text?.Trim() ?? "";
+
         _cards.Clear();
-        foreach (var game in _games.Where(g => g.Name.Contains(query, StringComparison.OrdinalIgnoreCase)))
-            _cards.Add(new GameCard(game, ExtractIcon(game.ExePath)));
-        EmptyState.Visibility = _cards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (var game in _games.Where(
+            g => g.Name.Contains(
+                query,
+                StringComparison.OrdinalIgnoreCase)))
+        {
+            _cards.Add(new GameCard(
+                game,
+                ExtractIcon(game.ExePath)));
+        }
+
+        EmptyState.Visibility = _cards.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
+    // Update playtime
     private void UpdateRunningPlaytime()
     {
         var now = DateTime.UtcNow;
+
         foreach (var pair in _runningSince.ToArray())
         {
-            var game = _games.FirstOrDefault(g => g.Id == pair.Key);
-            if (game is null) continue;
-            game.TotalPlaySeconds += Math.Max(0, (long)(now - pair.Value).TotalSeconds);
+            var game = _games.FirstOrDefault(
+                g => g.Id == pair.Key);
+
+            if (game is null)
+                continue;
+
+            game.TotalPlaySeconds += Math.Max(
+                0,
+                (long)(now - pair.Value).TotalSeconds);
+
             _runningSince[pair.Key] = now;
         }
     }
 
+    // Save library and settings
     private void SaveAll()
     {
         _library.Save(_games);
         _library.SaveSettings(_settings);
     }
 
+    // Extract Windows application icon
     private static BitmapSource? ExtractIcon(string exePath)
     {
         try
         {
             using var icon = Icon.ExtractAssociatedIcon(exePath);
-            if (icon is null) return null;
+
+            if (icon is null)
+                return null;
+
             return System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
-                icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromWidthAndHeight(96, 96));
+                icon.Handle,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromWidthAndHeight(96, 96));
         }
-        catch { return null; }
+        catch
+        {
+            return null;
+        }
     }
 
+    // Close launcher
     protected override async void OnClosed(EventArgs e)
     {
         _autosaveTimer.Stop();
+
         UpdateRunningPlaytime();
         SaveAll();
+
         await _discord.ClearActivityAsync();
+
         _discord.Dispose();
+
         base.OnClosed(e);
     }
 }
 
+// Game card model for the interface
 public sealed class GameCard
 {
     public GameEntry Entry { get; }
+
     public string Name => Entry.Name;
+
     public string PlaytimeText => Entry.PlaytimeText;
+
     public BitmapSource? Icon { get; }
 
     public GameCard(GameEntry entry, BitmapSource? icon)
