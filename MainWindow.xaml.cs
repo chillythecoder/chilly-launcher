@@ -1,7 +1,10 @@
-
 using ChillyLauncher.Models;
 using ChillyLauncher.Services;
-using Microsoft.Win32;
+using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
+using MessageBox = System.Windows.MessageBox;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using MessageBoxImage = System.Windows.MessageBoxImage;
+using Icon = System.Drawing.Icon;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Drawing;
