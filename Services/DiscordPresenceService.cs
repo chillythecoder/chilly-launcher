@@ -1,13 +1,18 @@
+
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace ChillyLauncher.Services;
 
 /// <summary>
-/// Minimal Discord Rich Presence IPC client. Discord desktop must be running,
-/// and DiscordApplicationId must be set in MainWindow.xaml.cs.
+/// Discord Rich Presence IPC client.
+/// Discord desktop must be running.
 /// </summary>
 public sealed class DiscordPresenceService : IDisposable
 {
@@ -15,16 +20,30 @@ public sealed class DiscordPresenceService : IDisposable
     private CancellationTokenSource? _heartbeatCts;
     private int _nonce;
 
-    public async Task<bool> SetActivityAsync(string applicationId, string gameName)
+    public async Task<bool> SetActivityAsync(
+        string applicationId,
+        string gameName,
+        string? largeImageKey = null)
     {
-        if (string.IsNullOrWhiteSpace(applicationId) || applicationId.Contains("PUT_")) return false;
+        if (string.IsNullOrWhiteSpace(applicationId) ||
+            applicationId.Contains("PUT_"))
+        {
+            return false;
+        }
 
         try
         {
             await DisconnectAsync();
+
+            // Find Discord IPC connection
             for (var i = 0; i < 10; i++)
             {
-                _pipe = new NamedPipeClientStream(".", $"discord-ipc-{i}", PipeDirection.InOut, PipeOptions.Asynchronous);
+                _pipe = new NamedPipeClientStream(
+                    ".",
+                    $"discord-ipc-{i}",
+                    PipeDirection.InOut,
+                    PipeOptions.Asynchronous);
+
                 try
                 {
                     await _pipe.ConnectAsync(500);
@@ -37,11 +56,41 @@ public sealed class DiscordPresenceService : IDisposable
                 }
             }
 
-            if (_pipe is null || !_pipe.IsConnected) return false;
+            if (_pipe is null || !_pipe.IsConnected)
+                return false;
 
-            await SendFrameAsync(0, new { v = 1, client_id = applicationId });
+            // Discord handshake
+            await SendFrameAsync(0, new
+            {
+                v = 1,
+                client_id = applicationId
+            });
+
             var handshake = await ReadFrameAsync();
-            if (handshake.opcode != 1) return false;
+
+            if (handshake.opcode != 1)
+                return false;
+
+            // Build activity
+            var activity = new Dictionary<string, object>
+            {
+                ["details"] = gameName,
+                ["state"] = "Ran with Chilly Launcher",
+                ["timestamps"] = new
+                {
+                    start = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+                }
+            };
+
+            // Discord image assets must be uploaded to the Developer Portal.
+            if (!string.IsNullOrWhiteSpace(largeImageKey))
+            {
+                activity["assets"] = new
+                {
+                    large_image = largeImageKey,
+                    large_text = gameName
+                };
+            }
 
             await SendFrameAsync(1, new
             {
@@ -49,18 +98,15 @@ public sealed class DiscordPresenceService : IDisposable
                 args = new
                 {
                     pid = Environment.ProcessId,
-                    activity = new
-                    {
-                        details = $"Playing {gameName}",
-                        state = "Launched with Chilly Launcher",
-                        timestamps = new { start = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }
-                    }
+                    activity
                 },
                 nonce = (++_nonce).ToString()
             });
 
             _heartbeatCts = new CancellationTokenSource();
+
             _ = HeartbeatLoopAsync(_heartbeatCts.Token);
+
             return true;
         }
         catch
@@ -70,6 +116,7 @@ public sealed class DiscordPresenceService : IDisposable
         }
     }
 
+    // Clear Discord activity
     public async Task ClearActivityAsync()
     {
         try
@@ -79,75 +126,120 @@ public sealed class DiscordPresenceService : IDisposable
                 await SendFrameAsync(1, new
                 {
                     cmd = "SET_ACTIVITY",
-                    args = new { pid = Environment.ProcessId, activity = (object?)null },
+                    args = new
+                    {
+                        pid = Environment.ProcessId,
+                        activity = (object?)null
+                    },
                     nonce = (++_nonce).ToString()
                 });
             }
         }
-        catch { }
+        catch
+        {
+        }
+
         await DisconnectAsync();
     }
 
+    // Keep Discord connection alive
     private async Task HeartbeatLoopAsync(CancellationToken token)
     {
         try
         {
-            while (!token.IsCancellationRequested && _pipe?.IsConnected == true)
+            while (!token.IsCancellationRequested &&
+                   _pipe?.IsConnected == true)
             {
-                await Task.Delay(TimeSpan.FromSeconds(15), token);
+                await Task.Delay(
+                    TimeSpan.FromSeconds(15),
+                    token);
+
                 await SendFrameAsync(1, new
                 {
                     cmd = "PING",
                     nonce = (++_nonce).ToString()
                 });
+
                 _ = await ReadFrameAsync();
             }
         }
-        catch { }
+        catch
+        {
+        }
     }
 
-    private async Task SendFrameAsync(int opcode, object payload)
+    // Send Discord IPC frame
+    private async Task SendFrameAsync(
+        int opcode,
+        object payload)
     {
-        if (_pipe is null) return;
+        if (_pipe is null)
+            return;
+
         var json = JsonSerializer.Serialize(payload);
         var bytes = Encoding.UTF8.GetBytes(json);
+
         var header = BitConverter.GetBytes(bytes.Length);
         var op = BitConverter.GetBytes(opcode);
+
         await _pipe.WriteAsync(op);
         await _pipe.WriteAsync(header);
         await _pipe.WriteAsync(bytes);
+
         await _pipe.FlushAsync();
     }
 
+    // Read Discord IPC frame
     private async Task<(int opcode, string payload)> ReadFrameAsync()
     {
-        if (_pipe is null) throw new IOException("Discord IPC is disconnected.");
+        if (_pipe is null)
+            throw new IOException("Discord IPC is disconnected.");
+
         var header = new byte[8];
+
         await ReadExactlyAsync(_pipe, header);
+
         var opcode = BitConverter.ToInt32(header, 0);
         var length = BitConverter.ToInt32(header, 4);
-        if (length < 0 || length > 1024 * 1024) throw new IOException("Invalid Discord IPC frame.");
+
+        if (length < 0 || length > 1024 * 1024)
+            throw new IOException("Invalid Discord IPC frame.");
+
         var payload = new byte[length];
+
         await ReadExactlyAsync(_pipe, payload);
-        return (opcode, Encoding.UTF8.GetString(payload));
+
+        return (
+            opcode,
+            Encoding.UTF8.GetString(payload)
+        );
     }
 
-    private static async Task ReadExactlyAsync(Stream stream, byte[] buffer)
+    private static async Task ReadExactlyAsync(
+        Stream stream,
+        byte[] buffer)
     {
         var offset = 0;
+
         while (offset < buffer.Length)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset));
-            if (read == 0) throw new EndOfStreamException();
+            var read = await stream.ReadAsync(
+                buffer.AsMemory(offset));
+
+            if (read == 0)
+                throw new EndOfStreamException();
+
             offset += read;
         }
     }
 
+    // Disconnect
     private async Task DisconnectAsync()
     {
         _heartbeatCts?.Cancel();
         _heartbeatCts?.Dispose();
         _heartbeatCts = null;
+
         if (_pipe is not null)
         {
             await _pipe.DisposeAsync();
@@ -158,6 +250,9 @@ public sealed class DiscordPresenceService : IDisposable
     public void Dispose()
     {
         _heartbeatCts?.Cancel();
+        _heartbeatCts?.Dispose();
+
         _pipe?.Dispose();
+        _pipe = null;
     }
 }
