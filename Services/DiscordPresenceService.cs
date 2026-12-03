@@ -1,6 +1,5 @@
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
@@ -12,6 +11,7 @@ namespace ChillyLauncher.Services;
 
 /// <summary>
 /// Discord Rich Presence IPC client.
+/// Displays the current game name and ChillyLauncher attribution.
 /// Discord desktop must be running.
 /// </summary>
 public sealed class DiscordPresenceService : IDisposable
@@ -22,11 +22,11 @@ public sealed class DiscordPresenceService : IDisposable
 
     public async Task<bool> SetActivityAsync(
         string applicationId,
-        string gameName,
-        string? largeImageKey = null)
+        string gameName)
     {
         if (string.IsNullOrWhiteSpace(applicationId) ||
-            applicationId.Contains("PUT_"))
+            applicationId.Contains("PUT_") ||
+            string.IsNullOrWhiteSpace(gameName))
         {
             return false;
         }
@@ -35,7 +35,7 @@ public sealed class DiscordPresenceService : IDisposable
         {
             await DisconnectAsync();
 
-            // Find Discord IPC connection
+            // Find Discord IPC connection.
             for (var i = 0; i < 10; i++)
             {
                 _pipe = new NamedPipeClientStream(
@@ -59,7 +59,7 @@ public sealed class DiscordPresenceService : IDisposable
             if (_pipe is null || !_pipe.IsConnected)
                 return false;
 
-            // Discord handshake
+            // Discord handshake.
             await SendFrameAsync(0, new
             {
                 v = 1,
@@ -69,40 +69,39 @@ public sealed class DiscordPresenceService : IDisposable
             var handshake = await ReadFrameAsync();
 
             if (handshake.opcode != 1)
+            {
+                await DisconnectAsync();
                 return false;
-
-            // Build activity
-            var activity = new Dictionary<string, object>
-            {
-                ["details"] = gameName,
-                ["state"] = "Ran with Chilly Launcher",
-                ["timestamps"] = new
-                {
-                    start = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
-                }
-            };
-
-            // Discord image assets must be uploaded to the Developer Portal.
-            if (!string.IsNullOrWhiteSpace(largeImageKey))
-            {
-                activity["assets"] = new
-                {
-                    large_image = largeImageKey,
-                    large_text = gameName
-                };
             }
 
+            // Set the game activity.
             await SendFrameAsync(1, new
             {
                 cmd = "SET_ACTIVITY",
                 args = new
                 {
                     pid = Environment.ProcessId,
-                    activity
+
+                    activity = new
+                    {
+                        // Main activity description: actual game name.
+                        details = gameName,
+
+                        // Bottom activity text.
+                        state = "Playing with ChillyLauncher",
+
+                        // Playtime timer.
+                        timestamps = new
+                        {
+                            start = DateTimeOffset.UtcNow
+                                .ToUnixTimeSeconds()
+                        }
+                    }
                 },
                 nonce = (++_nonce).ToString()
             });
 
+            // Keep the Discord connection alive.
             _heartbeatCts = new CancellationTokenSource();
 
             _ = HeartbeatLoopAsync(_heartbeatCts.Token);
@@ -116,7 +115,7 @@ public sealed class DiscordPresenceService : IDisposable
         }
     }
 
-    // Clear Discord activity
+    // Clear Discord activity.
     public async Task ClearActivityAsync()
     {
         try
@@ -142,7 +141,7 @@ public sealed class DiscordPresenceService : IDisposable
         await DisconnectAsync();
     }
 
-    // Keep Discord connection alive
+    // Keep Discord connection alive.
     private async Task HeartbeatLoopAsync(CancellationToken token)
     {
         try
@@ -168,7 +167,7 @@ public sealed class DiscordPresenceService : IDisposable
         }
     }
 
-    // Send Discord IPC frame
+    // Send Discord IPC frame.
     private async Task SendFrameAsync(
         int opcode,
         object payload)
@@ -189,11 +188,14 @@ public sealed class DiscordPresenceService : IDisposable
         await _pipe.FlushAsync();
     }
 
-    // Read Discord IPC frame
+    // Read Discord IPC frame.
     private async Task<(int opcode, string payload)> ReadFrameAsync()
     {
         if (_pipe is null)
-            throw new IOException("Discord IPC is disconnected.");
+        {
+            throw new IOException(
+                "Discord IPC is disconnected from the service.");
+        }
 
         var header = new byte[8];
 
@@ -203,7 +205,10 @@ public sealed class DiscordPresenceService : IDisposable
         var length = BitConverter.ToInt32(header, 4);
 
         if (length < 0 || length > 1024 * 1024)
-            throw new IOException("Invalid Discord IPC frame.");
+        {
+            throw new IOException(
+                "Invalid Discord IPC frame.");
+        }
 
         var payload = new byte[length];
 
@@ -233,7 +238,7 @@ public sealed class DiscordPresenceService : IDisposable
         }
     }
 
-    // Disconnect
+    // Disconnect from Discord.
     private async Task DisconnectAsync()
     {
         _heartbeatCts?.Cancel();
