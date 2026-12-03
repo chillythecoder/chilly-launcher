@@ -25,14 +25,6 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Verify project exists
-        shell: pwsh
-        run: |
-          if (!(Test-Path "./ChillyLauncher.csproj")) {
-            Write-Error "ChillyLauncher.csproj was not found in the repository root."
-            exit 1
-          }
-
       - name: Restore dependencies
         run: dotnet restore ./ChillyLauncher.csproj
 
